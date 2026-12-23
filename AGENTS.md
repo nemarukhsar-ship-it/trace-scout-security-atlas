@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Dashboard content comes from `src/lib/sample-data.ts` and the active file from `src/hooks/use-dataset.tsx`; uploads are not parsed. Why: the owner chose a sample-data design first, so real analysis should replace these two modules rather than be added beside them.
+- The app is dark-only: the palette lives in `:root` in `src/styles.css` with no `.dark` block. Why: the brief specifies a single dark SOC theme.
