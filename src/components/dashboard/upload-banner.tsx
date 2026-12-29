@@ -100,7 +100,7 @@ export function UploadBanner({ large = false }: { large?: boolean }) {
           disabled={!file || analyzing}
           onClick={() => {
             if (!file) return;
-            analyze(file.name);
+            analyze(file);
             setFile(null);
           }}
         >

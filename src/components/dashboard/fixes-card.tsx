@@ -3,16 +3,95 @@ import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 
 import { Checkbox } from "@/components/ui/checkbox";
-import { fixes } from "@/lib/sample-data";
+import { useDataset } from "@/hooks/use-dataset";
+import { fixes as sampleFixes } from "@/lib/sample-data";
 import { cn } from "@/lib/utils";
 
 import { Panel } from "./panel";
 import { SeverityBadge } from "./severity-badge";
 
 export function FixesCard() {
+  const { analysisResult } = useDataset();
   const [done, setDone] = useState<Record<string, boolean>>({});
   const [copied, setCopied] = useState<string | null>(null);
-  const completed = fixes.filter((f) => done[f.id]).length;
+
+  let activeFixes = sampleFixes;
+
+  if (analysisResult) {
+    const preview = analysisResult.preview || [];
+    const summary = analysisResult.summary || {};
+
+    // Real CSV preview/summary se top attacker IP aur targeted user nikalne ki koshish
+    const ipCounts: Record<string, number> = {};
+    const userCounts: Record<string, number> = {};
+    const serviceCounts: Record<string, number> = {};
+
+    for (const row of preview) {
+      const ip = row["source_ip"] ?? row["ip"] ?? row["src_ip"];
+      const user = row["username"] ?? row["user"];
+      const service = row["service"];
+
+      if (ip) ipCounts[String(ip)] = (ipCounts[String(ip)] || 0) + 1;
+      if (user) userCounts[String(user)] = (userCounts[String(user)] || 0) + 1;
+      if (service) serviceCounts[String(service)] = (serviceCounts[String(service)] || 0) + 1;
+    }
+
+    const topIp =
+      Object.entries(ipCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || "<attacker_ip>";
+    const topUser =
+      Object.entries(userCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || "<target_user>";
+    const topService =
+      Object.entries(serviceCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || "sshd";
+
+    // Summary se failed/dominant count nikalna
+    const primaryKey = Object.keys(summary)[0];
+    const failedCount =
+      primaryKey && summary[primaryKey]
+        ? Object.entries(summary[primaryKey]).find(([k]) =>
+            k.toLowerCase().includes("fail"),
+          )?.[1] ?? analysisResult.total_logs
+        : analysisResult.total_logs;
+
+    activeFixes = [
+      {
+        id: "block-ip",
+        title: `Block top source IP (${topIp})`,
+        detail: `Stop repeated authentication traffic observed in ${analysisResult.filename}.`,
+        priority: "high",
+        command: `sudo ufw deny from ${topIp}`,
+      },
+      {
+        id: "lock-user",
+        title: `Audit & lock targeted account (${topUser})`,
+        detail: `High-frequency activity detected against user "${topUser}" on service "${topService}".`,
+        priority: "high",
+        command: `sudo passwd -l ${topUser} && sudo pkill -KILL -u ${topUser}`,
+      },
+      {
+        id: "fail2ban",
+        title: "Enable Fail2Ban for automated blocking",
+        detail: `Mitigate the ${Number(failedCount).toLocaleString("en-US")} failed login events detected in the dataset.`,
+        priority: "high",
+        command: `sudo apt install -y fail2ban && sudo systemctl enable --now fail2ban`,
+      },
+      {
+        id: "disable-ssh-pw",
+        title: "Disable SSH password authentication",
+        detail: "Enforce SSH key-based logins to eliminate brute-force password attacks.",
+        priority: "medium",
+        command: `sudo sed -i 's/^#\\?PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config && sudo systemctl restart ssh`,
+      },
+      {
+        id: "audit-logs",
+        title: "Review recent authentication logs",
+        detail: `Verify all recent ${topService} events for lateral movement or unauthorized success.`,
+        priority: "medium",
+        command: `sudo grep -E "Failed|Accepted" /var/log/auth.log | tail -n 50`,
+      },
+    ];
+  }
+
+  const completed = activeFixes.filter((f) => done[f.id]).length;
 
   const copy = async (id: string, command: string) => {
     try {
@@ -28,15 +107,19 @@ export function FixesCard() {
   return (
     <Panel
       title="Recommended Solutions & Fixes"
-      description="Work through these in order"
+      description={
+        analysisResult
+          ? `Tailored remediation for ${analysisResult.filename}`
+          : "Work through these in order"
+      }
       action={
         <span className="font-mono text-xs text-muted-foreground">
-          {completed}/{fixes.length} done
+          {completed}/{activeFixes.length} done
         </span>
       }
     >
       <ul className="space-y-3">
-        {fixes.map((f) => {
+        {activeFixes.map((f) => {
           const checked = done[f.id] === true;
           return (
             <li key={f.id} className="rounded-lg border border-border bg-background/40 p-3">
